@@ -471,6 +471,68 @@ class TestPipreqs(unittest.TestCase):
             ],
         )
 
+    def test_get_import_package_azure(self):
+        """
+        Test that dotted azure imports reduce to the right distribution, with
+        bare ``azure`` and unknown submodules falling back to ``azure``.
+        """
+        cases = [
+            # package-level (2nd level IS the distribution)
+            ("azure", "azure"),
+            ("azure.identity", "azure_identity"),
+            ("azure.cosmos", "azure_cosmos"),
+            ("azure.servicebus", "azure_servicebus"),
+            ("azure.eventhub", "azure_eventhub"),
+            ("azure.functions", "azure_functions"),
+            ("azure.durable_functions", "azure_functions_durable"),
+            # service_area.submodule
+            ("azure.storage.blob", "azure_storage_blob"),
+            ("azure.storage.queue", "azure_storage_queue"),
+            ("azure.keyvault.secrets", "azure_keyvault_secrets"),
+            ("azure.data.tables", "azure_data_tables"),
+            ("azure.search.documents", "azure_search_documents"),
+            ("azure.mgmt.compute", "azure_mgmt_compute"),
+            # unknown azure.* fall back to azure (never guess)
+            ("azure.ai.openai", "azure"),
+            ("azure.unknown_service", "azure"),
+        ]
+        for name, expected in cases:
+            with self.subTest(name=name):
+                self.assertEqual(pipreqs.get_import_package(name), expected)
+
+    def test_get_all_imports_azure_namespace(self):
+        """
+        Test that every import style for azure namespace packages resolves
+        to the right distribution, and the bare namespace isn't added.
+        """
+        with tempfile.TemporaryDirectory() as project:
+            with open(os.path.join(project, "app.py"), "w") as f:
+                f.write(
+                    "import azure.identity\n"
+                    "import azure.storage.blob\n"
+                    "from azure.storage.blob import BlobClient\n"
+                    "from azure.storage import blob\n"
+                    "from azure import identity\n"
+                    "from azure import durable_functions\n"
+                    "from azure.keyvault import secrets\n"
+                    "from azure.mgmt import compute\n"
+                    "import azure.ai.openai\n"
+                    "import azure\n"
+                )
+            imports = pipreqs.get_all_imports(project)
+
+        self.assertEqual(
+            sorted(imports),
+            [
+                "azure",
+                "azure_functions_durable",
+                "azure_identity",
+                "azure_keyvault_secrets",
+                "azure_mgmt_compute",
+                "azure_storage_blob",
+            ],
+        )
+
     def test_get_all_imports_logs_every_source_file(self):
         """
         Test that an import used in several files lists all of them, dotted

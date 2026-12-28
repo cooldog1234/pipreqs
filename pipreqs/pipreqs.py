@@ -141,7 +141,17 @@ def _open(filename=None, mode="r"):
 
 # Namespace packages shared by many distributions, where the top-level name
 # alone doesn't say which package is needed.
-NAMESPACE_PARENTS = ("google", "google.cloud")
+NAMESPACE_PARENTS = (
+    "google",
+    "google.cloud",
+    "azure",
+    "azure.storage",
+    "azure.keyvault",
+    "azure.data",
+    "azure.ai",
+    "azure.search",
+    "azure.mgmt",
+)
 GOOGLE_PACKAGES = {
     "protobuf": "protobuf",
     "auth": "google_auth",
@@ -155,24 +165,61 @@ GOOGLE_CLOUD_PACKAGES = {
     "secretmanager": "google_cloud_secret_manager",
     "resourcemanager": "google_cloud_resource_manager",
 }
+# Azure second-level names that are service areas needing a third-level
+# submodule to identify the distribution (storage, keyvault, data, ai,
+# search, mgmt). Package-level azure.* names (identity, cosmos, servicebus,
+# eventhub, functions) resolve directly via AZURE_PACKAGES.
+AZURE_SERVICE_AREAS = {"storage", "keyvault", "data", "ai", "search", "mgmt"}
+# Azure import-name -> distribution. Dist-info names use underscores (per the
+# .dist-info folder), matching what get_import_local() compares against.
+# Service-area keys are "area.submodule"; package-level keys are just the
+# second-level name. Unknown azure.* imports fall back to "azure".
+AZURE_PACKAGES = {
+    # package-level (2nd level IS the distribution)
+    "identity": "azure_identity",
+    "cosmos": "azure_cosmos",
+    "servicebus": "azure_servicebus",
+    "eventhub": "azure_eventhub",
+    "functions": "azure_functions",
+    "durable_functions": "azure_functions_durable",
+    # service_area.submodule -> distribution
+    "storage.blob": "azure_storage_blob",
+    "storage.queue": "azure_storage_queue",
+    "keyvault.secrets": "azure_keyvault_secrets",
+    "data.tables": "azure_data_tables",
+    "search.documents": "azure_search_documents",
+    "mgmt.compute": "azure_mgmt_compute",
+}
 
 
 def get_import_package(name):
     """Reduce a dotted import to the name used to look up its package.
 
     Normally that's the top-level module (``django.conf`` -> ``django``), but
-    for the google namespace it is the distribution, e.g.
-    ``google.cloud.storage`` -> ``google_cloud_storage``. Anything not
+    for namespaced namespaces it is the distribution, e.g.
+    ``google.cloud.storage`` -> ``google_cloud_storage`` and
+    ``azure.storage.blob`` -> ``azure_storage_blob``. Anything not
     recognised falls back to the top-level name.
     """
     parts = name.split(".")
-    if parts[0] != "google" or len(parts) < 2:
-        return parts[0]
-    if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
-        # Strip API version suffixes: pubsub_v1 -> pubsub, vision_v1p3beta1 -> vision
-        module = re.sub(r"_v\d+\w*$", "", parts[2])
-        return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
-    return GOOGLE_PACKAGES.get(parts[1], parts[0])
+    if parts[0] == "google":
+        if len(parts) < 2:
+            return parts[0]
+        if parts[1] == "cloud" and len(parts) > 2 and parts[2].isidentifier():
+            # Strip API version suffixes: pubsub_v1 -> pubsub, vision_v1p3beta1 -> vision
+            module = re.sub(r"_v\d+\w*$", "", parts[2])
+            return GOOGLE_CLOUD_PACKAGES.get(module, "google_cloud_" + module)
+        return GOOGLE_PACKAGES.get(parts[1], parts[0])
+    if parts[0] == "azure":
+        if len(parts) == 1:
+            return "azure"
+        if parts[1] in AZURE_SERVICE_AREAS:
+            if len(parts) >= 3:
+                key = parts[1] + "." + parts[2]
+                return AZURE_PACKAGES.get(key, "azure")
+            return "azure"
+        return AZURE_PACKAGES.get(parts[1], "azure")
+    return parts[0]
 
 
 def get_all_imports(path, encoding="utf-8", extra_ignore_dirs=None, follow_links=True, ignore_errors=False):
